@@ -1,47 +1,76 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Canvas } from '@/editor/Canvas';
 import { Inspector } from '@/editor/Inspector';
 import { Palette } from '@/editor/Palette';
 import { Toolbar } from '@/editor/Toolbar';
 import { useEditor } from '@/editor/store';
+import { InstrumentPanel } from '@/instruments/InstrumentPanel';
+import { SimulationBar } from '@/instruments/SimulationBar';
+import { pointKey } from '@/schematic/geometry';
+import { extractNetlist } from '@/schematic/netlist';
+import { useCanvasOverlay, useLiveSimulation, useTransientPlayback } from '@/simulation/hooks';
+import { useSimulation } from '@/simulation/store';
 
 /**
- * The lab workspace: palette on the left, canvas in the middle, inspector on
- * the right. Instruments and the simulation runner attach in the next phase.
+ * The lab workspace: palette, canvas, inspector, and the instrument bench.
+ *
+ * The simulation runs continuously while "Run" is on, so a value typed into
+ * the inspector updates every reading on screen without a separate step. That
+ * immediacy is the whole point — the loop from change to consequence is what
+ * builds intuition.
  */
 export function LabPage() {
   const schematic = useEditor((state) => state.schematic);
   const renameSchematic = useEditor((state) => state.renameSchematic);
   const setParam = useEditor((state) => state.setParam);
+  const [instrumentsCollapsed, setInstrumentsCollapsed] = useState(false);
+
+  const addVoltageProbe = useSimulation((state) => state.addVoltageProbe);
+  const addCurrentProbe = useSimulation((state) => state.addCurrentProbe);
+
+  useLiveSimulation();
+  useTransientPlayback();
+  const overlay = useCanvasOverlay();
 
   /**
-   * Double-clicking an interactive part toggles it. Being able to flip a
-   * switch by clicking it — rather than by editing a checkbox in a side
-   * panel — is what makes a virtual breadboard feel like a real one.
+   * Double-clicking a part either toggles it or probes it. Flipping a switch by
+   * clicking it — rather than by editing a checkbox in a side panel — is what
+   * makes a virtual breadboard feel like a real one.
    */
   const handleInteract = useCallback(
-    (symbolId: string) => {
-      const symbol = schematic.symbols.find((candidate) => candidate.id === symbolId);
-      if (!symbol) return;
+    (targetId: string) => {
+      const symbol = schematic.symbols.find((candidate) => candidate.id === targetId);
 
-      switch (symbol.kind) {
-        case 'switch':
-          setParam(symbolId, 'closed', !symbol.params.closed);
-          break;
-        case 'pushbutton':
-          setParam(symbolId, 'pressed', !symbol.params.pressed);
-          break;
-        case 'spdt':
-          setParam(symbolId, 'position', Number(symbol.params.position) >= 0.5 ? 0 : 1);
-          break;
-        case 'logicInput':
-          setParam(symbolId, 'value', !symbol.params.value);
-          break;
-        default:
-          break;
+      if (symbol) {
+        switch (symbol.kind) {
+          case 'switch':
+            setParam(targetId, 'closed', !symbol.params.closed);
+            return;
+          case 'pushbutton':
+            setParam(targetId, 'pressed', !symbol.params.pressed);
+            return;
+          case 'spdt':
+            setParam(targetId, 'position', Number(symbol.params.position) >= 0.5 ? 0 : 1);
+            return;
+          case 'logicInput':
+            setParam(targetId, 'value', !symbol.params.value);
+            return;
+          default:
+            // Any other part: watch its current on the oscilloscope.
+            addCurrentProbe(symbol.id, symbol.ref);
+            return;
+        }
+      }
+
+      // Double-clicking a wire probes the net it belongs to.
+      const wire = schematic.wires.find((candidate) => candidate.id === targetId);
+      if (wire && wire.points.length > 0) {
+        const { netAtPoint } = extractNetlist(schematic);
+        const net = netAtPoint.get(pointKey(wire.points[0]));
+        if (net) addVoltageProbe(net);
       }
     },
-    [schematic.symbols, setParam],
+    [schematic, setParam, addCurrentProbe, addVoltageProbe],
   );
 
   return (
@@ -69,8 +98,22 @@ export function LabPage() {
           <Palette />
         </aside>
 
-        <div className="min-w-0 flex-1">
-          <Canvas onInteract={handleInteract} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1">
+            <Canvas overlay={overlay} onInteract={handleInteract} />
+          </div>
+
+          <SimulationBar />
+
+          <div
+            className="shrink-0 overflow-hidden"
+            style={{ height: instrumentsCollapsed ? 'auto' : '19rem' }}
+          >
+            <InstrumentPanel
+              collapsed={instrumentsCollapsed}
+              onToggleCollapsed={() => setInstrumentsCollapsed((current) => !current)}
+            />
+          </div>
         </div>
 
         <aside className="w-72 shrink-0 border-l border-line bg-surface-1">
