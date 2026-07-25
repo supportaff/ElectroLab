@@ -13,8 +13,13 @@ export interface CompiledCircuit {
   devices: Device[];
   /** Total unknowns: one per non-ground net, plus every device branch current. */
   unknownCount: number;
-  /** Net name for each node unknown, indexed by matrix row. */
+  /** Net name for each schematic node unknown, indexed by matrix row. */
   nodeNames: string[];
+  /**
+   * Count of node-type unknowns: schematic nets plus device-internal nodes.
+   * Unknowns below this index are voltages; the rest are branch currents.
+   */
+  voltageUnknownCount: number;
   /** Human-readable label for every unknown — used in diagnostics and tests. */
   unknownLabels: string[];
   /** Net name → matrix index. Ground nets map to -1. */
@@ -87,9 +92,12 @@ export function compileNetlist(netlist: Netlist): CompileResult {
     }
   }
 
+  // First pass: instantiate devices and claim node-type unknowns. Internal
+  // nodes must be numbered before any branch current so that all voltage
+  // unknowns stay contiguous — the solver relies on that split when applying
+  // voltage versus current convergence tolerances.
   const devices: Device[] = [];
-  let branchCursor = nodeNames.length;
-  const branchLabels: string[] = [];
+  const nodeLabels = nodeNames.map((name) => `V(${name})`);
 
   for (const source of simulated) {
     const device = createDevice(source);
@@ -112,13 +120,10 @@ export function compileNetlist(netlist: Netlist): CompileResult {
     }
 
     device.nodes = source.nets.map((net) => nodeIndex.get(net) ?? -1);
-
-    const branchCount = device.branchCount;
-    device.branches = [];
-    for (let i = 0; i < branchCount; i++) {
-      device.branches.push(branchCursor);
-      branchLabels.push(`I(${source.ref}${branchCount > 1 ? `:${i}` : ''})`);
-      branchCursor += 1;
+    device.internalNodes = [];
+    for (let i = 0; i < device.internalNodeCount; i++) {
+      device.internalNodes.push(nodeLabels.length);
+      nodeLabels.push(`V(${source.ref}:internal${i})`);
     }
 
     devices.push(device);
@@ -126,11 +131,24 @@ export function compileNetlist(netlist: Netlist): CompileResult {
 
   if (errors.length > 0) return { ok: false, errors, warnings };
 
+  // Second pass: branch currents, numbered after every node unknown.
+  let branchCursor = nodeLabels.length;
+  const branchLabels: string[] = [];
+  for (const device of devices) {
+    device.branches = [];
+    for (let i = 0; i < device.branchCount; i++) {
+      device.branches.push(branchCursor);
+      branchLabels.push(`I(${device.ref}${device.branchCount > 1 ? `:${i}` : ''})`);
+      branchCursor += 1;
+    }
+  }
+
   const circuit: CompiledCircuit = {
     devices,
     unknownCount: branchCursor,
     nodeNames,
-    unknownLabels: [...nodeNames.map((name) => `V(${name})`), ...branchLabels],
+    voltageUnknownCount: nodeLabels.length,
+    unknownLabels: [...nodeLabels, ...branchLabels],
     nodeIndex,
     groundNets,
     hasNonlinearDevices: devices.some((device) => device.nonlinear),

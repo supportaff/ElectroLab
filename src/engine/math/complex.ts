@@ -98,9 +98,31 @@ export function solveComplexSystem(matrix: ComplexMatrix, rhs: Float64Array): Co
   const n = matrix.n;
   const a = matrix.data;
   const b = rhs;
-  const scale = matrix.maxAbs();
-  const epsilon = (scale > 0 ? scale : 1) * 1e-14;
   let singular = false;
+
+  // Row equilibration, for the same reason the real solver needs it: an AC
+  // matrix mixes admittances spanning many orders of magnitude, and a single
+  // global tolerance would misjudge most of them as zero.
+  for (let row = 0; row < n; row++) {
+    let largest = 0;
+    for (let k = 0; k < n; k++) {
+      const value = Math.hypot(a[(row * n + k) * 2], a[(row * n + k) * 2 + 1]);
+      if (value > largest) largest = value;
+    }
+    if (largest === 0) {
+      singular = true;
+      continue;
+    }
+    const factor = 1 / largest;
+    for (let k = 0; k < n; k++) {
+      a[(row * n + k) * 2] *= factor;
+      a[(row * n + k) * 2 + 1] *= factor;
+    }
+    b[row * 2] *= factor;
+    b[row * 2 + 1] *= factor;
+  }
+
+  const epsilon = 1e-14;
 
   for (let col = 0; col < n; col++) {
     let best = col;

@@ -42,6 +42,17 @@ export class Stamper {
   readonly matrix: DenseMatrix;
   readonly rhs: Float64Array;
 
+  /**
+   * Set when a device clamped its own state during this iteration.
+   *
+   * Junction limiting deliberately stops a diode's voltage from taking the
+   * enormous step Newton asks for on a cold start. While that is happening the
+   * node voltages barely move, which looks exactly like convergence — so a
+   * limited iteration must never be accepted as the answer. This is the same
+   * guard SPICE calls `icheck`.
+   */
+  limitingApplied = false;
+
   constructor(matrix: DenseMatrix, rhs: Float64Array) {
     this.matrix = matrix;
     this.rhs = rhs;
@@ -50,6 +61,12 @@ export class Stamper {
   reset(): void {
     this.matrix.clear();
     this.rhs.fill(0);
+    this.limitingApplied = false;
+  }
+
+  /** Called by a device when it clamped a state variable this iteration. */
+  markLimited(): void {
+    this.limitingApplied = true;
   }
 
   /** Raw matrix entry. Silently ignores ground rows/columns. */
@@ -136,6 +153,40 @@ export class Stamper {
   cccs(a: number, b: number, controlBranch: number, gain: number): void {
     this.addMatrix(a, controlBranch, gain);
     this.addMatrix(b, controlBranch, -gain);
+  }
+
+  /**
+   * Stamps one Newton-Raphson step of an arbitrary nonlinear multi-terminal
+   * device.
+   *
+   * Given the terminal currents at the present iterate and the Jacobian
+   * `∂I_k/∂V_j`, this contributes the linearised model
+   * `I_k ≈ I_k⁰ + Σ_j J_kj (V_j − V_j⁰)`, moving the constant part to the
+   * right-hand side. Every transistor and diode in the library goes through
+   * here, so the sign conventions are established exactly once.
+   *
+   * @param nodes Matrix index per terminal (`GROUND` allowed).
+   * @param currents Current flowing *into* each terminal at the present iterate.
+   * @param jacobian `jacobian[k][j] = ∂I_k/∂V_j`.
+   * @param voltages Node voltage per terminal at the present iterate.
+   */
+  nonlinear(
+    nodes: readonly number[],
+    currents: readonly number[],
+    jacobian: readonly (readonly number[])[],
+    voltages: readonly number[],
+  ): void {
+    for (let k = 0; k < nodes.length; k++) {
+      let constant = currents[k];
+      const row = jacobian[k];
+      for (let j = 0; j < nodes.length; j++) {
+        const derivative = row[j];
+        if (derivative === 0) continue;
+        this.addMatrix(nodes[k], nodes[j], derivative);
+        constant -= derivative * voltages[j];
+      }
+      this.addRhs(nodes[k], -constant);
+    }
   }
 
   /** Current-controlled voltage source: `V(pos) − V(neg) = r · I(controlBranch)`. */

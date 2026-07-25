@@ -58,6 +58,11 @@ export interface LuDecomposition {
   /** Row permutation: `pivot[i]` is the original row now sitting at row `i`. */
   readonly pivot: Int32Array;
   /**
+   * Equilibration factor applied to each original row. `luSolve` must scale the
+   * right-hand side by the same amount.
+   */
+  readonly rowScale: Float64Array;
+  /**
    * True when a pivot collapsed to (numerically) zero. The factorisation is
    * still returned so callers can inspect which row failed, but any solve
    * against it is meaningless — in circuit terms this means the network is
@@ -78,13 +83,40 @@ export function luFactor(matrix: DenseMatrix): LuDecomposition {
   const pivot = new Int32Array(n);
   for (let i = 0; i < n; i++) pivot[i] = i;
 
-  // Scale the singularity threshold to the matrix magnitude: a network of
-  // megohm resistors has legitimately tiny pivots and must not be rejected.
-  const scale = matrix.maxAbs();
-  const epsilon = (scale > 0 ? scale : 1) * 1e-14;
-
   let singular = false;
   let singularRow = -1;
+
+  /*
+   * Equilibrate each row to a maximum magnitude of 1 before factorising.
+   *
+   * MNA matrices routinely span twenty orders of magnitude — a conducting
+   * diode contributes ~10¹⁵ S while a 10 MΩ resistor contributes 10⁻⁷ S. Judged
+   * against a single global threshold, every ordinary entry in such a matrix
+   * looks like zero and the circuit would be wrongly reported as unsolvable.
+   * After scaling, a pivot near zero really does mean a degenerate network.
+   */
+  const rowScale = new Float64Array(n);
+  for (let row = 0; row < n; row++) {
+    let largest = 0;
+    for (let k = 0; k < n; k++) {
+      const value = Math.abs(lu[row * n + k]);
+      if (value > largest) largest = value;
+    }
+    if (largest === 0) {
+      // An empty row means this unknown has no equation at all.
+      rowScale[row] = 1;
+      if (!singular) {
+        singular = true;
+        singularRow = row;
+      }
+      continue;
+    }
+    const factor = 1 / largest;
+    rowScale[row] = factor;
+    for (let k = 0; k < n; k++) lu[row * n + k] *= factor;
+  }
+
+  const epsilon = 1e-14;
 
   for (let col = 0; col < n; col++) {
     // Choose the largest-magnitude pivot in this column.
@@ -134,7 +166,7 @@ export function luFactor(matrix: DenseMatrix): LuDecomposition {
     }
   }
 
-  return { n, lu, pivot, singular, singularRow };
+  return { n, lu, pivot, rowScale, singular, singularRow };
 }
 
 /**
@@ -146,12 +178,14 @@ export function luSolve(
   rhs: Float64Array,
   out?: Float64Array,
 ): Float64Array {
-  const { n, lu, pivot } = decomposition;
+  const { n, lu, pivot, rowScale } = decomposition;
   const x = out ?? new Float64Array(n);
 
-  // Forward substitution on the permuted right-hand side (L has unit diagonal).
+  // Forward substitution on the permuted, equilibrated right-hand side
+  // (L has unit diagonal).
   for (let i = 0; i < n; i++) {
-    let sum = rhs[pivot[i]];
+    const source = pivot[i];
+    let sum = rhs[source] * rowScale[source];
     for (let j = 0; j < i; j++) sum -= lu[i * n + j] * x[j];
     x[i] = sum;
   }

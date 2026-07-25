@@ -186,7 +186,7 @@ export class CircuitSolver {
 
   private newtonRaphson(context: SolveContext): SolveResult {
     const { devices } = this.circuit;
-    const nodeCount = this.circuit.nodeNames.length;
+    const nodeCount = this.circuit.voltageUnknownCount;
     const linear = !this.circuit.hasNonlinearDevices;
     let iterations = 0;
 
@@ -231,15 +231,18 @@ export class CircuitSolver {
         }
 
         const delta = this.maxChange(this.candidate, this.iterate, nodeCount);
+        const wasLimited = this.stamper.limitingApplied;
         this.iterate.set(this.candidate);
 
-        // A linear system is exact after one solve; the second pass only
-        // confirms it, so skip straight to the convergence check.
-        if (linear || delta <= 0) {
+        // A linear system is exact after one solve; the second pass would only
+        // confirm it, so accept immediately.
+        if (linear) {
           converged = true;
           break;
         }
-        if (iteration > 0 && delta < 1) {
+        // A limited iteration is still travelling toward the solution, however
+        // little the node voltages moved.
+        if (!wasLimited && iteration > 0 && delta < 1) {
           converged = true;
           break;
         }

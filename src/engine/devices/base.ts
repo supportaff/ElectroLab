@@ -20,6 +20,12 @@ export abstract class Device {
   nodes: number[] = [];
   /** Indices of the extra unknowns (branch currents) this device owns. */
   branches: number[] = [];
+  /**
+   * Matrix indices of nodes that exist only inside the device's model — the
+   * gain node of an op-amp macromodel, for instance. They behave exactly like
+   * circuit nodes in the matrix but never appear on the schematic.
+   */
+  internalNodes: number[] = [];
 
   constructor(source: NetlistDevice) {
     this.id = source.id;
@@ -32,6 +38,11 @@ export abstract class Device {
 
   /** Extra unknowns required. Voltage sources and inductors need one each. */
   get branchCount(): number {
+    return 0;
+  }
+
+  /** Hidden nodes the device's internal model needs. */
+  get internalNodeCount(): number {
     return 0;
   }
 

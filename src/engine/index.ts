@@ -17,3 +17,6 @@ export * from './devices';
 export * from './analysis/types';
 export * from './analysis/solver';
 export * from './analysis/operatingPoint';
+export * from './analysis/transient';
+export * from './analysis/ac';
+export * from './analysis/dcSweep';
