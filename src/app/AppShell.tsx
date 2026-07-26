@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { Logo } from '@ui/Logo';
+import { ShortcutsDialog } from '@ui/ShortcutsDialog';
 import { ThemeToggle } from '@ui/ThemeToggle';
 import { LabPage } from '@/pages/LabPage';
 import { LearnPage } from '@/pages/LearnPage';
@@ -13,6 +15,19 @@ const NAV = [
 ];
 
 export function AppShell() {
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  // `?` opens the shortcut reference, as it does in most editors.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.key === '?') setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="flex h-full flex-col bg-surface-0">
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface-1 px-3">
@@ -42,6 +57,23 @@ export function AppShell() {
         </nav>
 
         <div className="ml-auto flex items-center gap-1">
+          <button
+            className="btn btn-ghost btn-icon"
+            onClick={() => setShortcutsOpen(true)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            >
+              <rect x="2" y="6" width="20" height="12" rx="2" />
+              <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" strokeLinecap="round" />
+            </svg>
+          </button>
           <ThemeToggle />
         </div>
       </header>
@@ -56,6 +88,8 @@ export function AppShell() {
           <Route path="*" element={<Navigate to="/lab" replace />} />
         </Routes>
       </main>
+
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 import { extractNetlist, placedPins } from '@/schematic/netlist';
 import { symbolPinPositions } from '@/schematic/netlist';
 import type { Schematic } from '@/schematic/types';
+import { EmptyCanvasHint } from './EmptyCanvasHint';
 import { useEditor } from './store';
 import { SymbolView, type SymbolLiveState } from './SymbolView';
 
@@ -515,6 +516,8 @@ export function Canvas({ overlay, onInteract, className }: Props) {
           <circle cx={cursor.x} cy={cursor.y} r={3} className="fill-accent" opacity={0.7} />
         )}
       </svg>
+
+      {schematic.symbols.length === 0 && schematic.wires.length === 0 && <EmptyCanvasHint />}
 
       <div className="pointer-events-none absolute bottom-2 right-3 select-none text-[11px] text-ink-faint tabular">
         {cursor.x}, {cursor.y} · {Math.round(viewport.zoom * 100)}%
