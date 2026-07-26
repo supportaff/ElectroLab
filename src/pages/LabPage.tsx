@@ -7,6 +7,8 @@ import { Toolbar } from '@/editor/Toolbar';
 import { useEditor } from '@/editor/store';
 import { InstrumentPanel } from '@/instruments/InstrumentPanel';
 import { ExplainPanel } from '@/learn/ExplainPanel';
+import { FileMenu } from '@/persistence/FileMenu';
+import { useAutosave, useShareLink } from '@/persistence/hooks';
 import { SimulationBar } from '@/instruments/SimulationBar';
 import { pointKey } from '@/schematic/geometry';
 import { extractNetlist } from '@/schematic/netlist';
@@ -33,6 +35,8 @@ export function LabPage() {
 
   useLiveSimulation();
   useTransientPlayback();
+  useAutosave();
+  useShareLink();
   const overlay = useCanvasOverlay();
 
   /**
@@ -79,6 +83,7 @@ export function LabPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-line bg-surface-1 px-3 py-1.5">
+        <FileMenu />
         <label className="sr-only" htmlFor="circuit-name">
           Circuit name
         </label>
