@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import { useCallback, useState } from 'react';
 import { Canvas } from '@/editor/Canvas';
 import { Inspector } from '@/editor/Inspector';
@@ -5,6 +6,7 @@ import { Palette } from '@/editor/Palette';
 import { Toolbar } from '@/editor/Toolbar';
 import { useEditor } from '@/editor/store';
 import { InstrumentPanel } from '@/instruments/InstrumentPanel';
+import { ExplainPanel } from '@/learn/ExplainPanel';
 import { SimulationBar } from '@/instruments/SimulationBar';
 import { pointKey } from '@/schematic/geometry';
 import { extractNetlist } from '@/schematic/netlist';
@@ -24,6 +26,7 @@ export function LabPage() {
   const renameSchematic = useEditor((state) => state.renameSchematic);
   const setParam = useEditor((state) => state.setParam);
   const [instrumentsCollapsed, setInstrumentsCollapsed] = useState(false);
+  const [sidePanel, setSidePanel] = useState<'inspect' | 'explain'>('inspect');
 
   const addVoltageProbe = useSimulation((state) => state.addVoltageProbe);
   const addCurrentProbe = useSimulation((state) => state.addCurrentProbe);
@@ -116,8 +119,28 @@ export function LabPage() {
           </div>
         </div>
 
-        <aside className="w-72 shrink-0 border-l border-line bg-surface-1">
-          <Inspector />
+        <aside className="flex w-72 shrink-0 flex-col border-l border-line bg-surface-1">
+          <div role="tablist" aria-label="Side panel" className="flex border-b border-line">
+            {(['inspect', 'explain'] as const).map((tab) => (
+              <button
+                key={tab}
+                role="tab"
+                aria-selected={sidePanel === tab}
+                className={clsx(
+                  'flex-1 border-b-2 px-3 py-1.5 text-xs capitalize transition-colors',
+                  sidePanel === tab
+                    ? 'border-accent font-medium text-ink'
+                    : 'border-transparent text-ink-muted hover:text-ink',
+                )}
+                onClick={() => setSidePanel(tab)}
+              >
+                {tab === 'inspect' ? 'Inspect' : 'Explain'}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1" role="tabpanel">
+            {sidePanel === 'inspect' ? <Inspector /> : <ExplainPanel />}
+          </div>
         </aside>
       </div>
     </div>
